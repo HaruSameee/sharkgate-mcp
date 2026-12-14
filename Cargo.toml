@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "Allowlist-only remote MCP gateway: let Claude (custom connector) drive a home server and PC through fixed, audited tools"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/HaruSameee/sharkgate-mcp"
 publish = false
 
 [dependencies]

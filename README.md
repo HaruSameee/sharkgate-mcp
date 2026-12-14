@@ -62,8 +62,8 @@ If you are not comfortable with that, set `code_tools_enabled = false` before yo
 ## 1. Build
 
 ```bash
-git clone https://github.com/<owner>/sharkgate.git
-cd sharkgate
+git clone https://github.com/HaruSameee/sharkgate-mcp.git
+cd sharkgate-mcp
 cargo build --release
 cargo test           # unit + end-to-end tests (OAuth through relaying)
 ```
