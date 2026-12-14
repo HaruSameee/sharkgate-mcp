@@ -1,0 +1,30 @@
+# /etc/systemd/system/sharkgate.service
+[Unit]
+Description=sharkgate remote MCP gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=sharkgate
+Group=sharkgate
+ExecStart=/usr/local/bin/sharkgate serve -c /etc/sharkgate/gateway.toml
+# Secrets only here (chmod 600, owned by root): SHARKGATE_PC_TOKEN=...
+EnvironmentFile=/etc/sharkgate/secrets.env
+StateDirectory=sharkgate
+Restart=on-failure
+RestartSec=3
+
+# hardening: the actions you configure still need what they touch
+NoNewPrivileges=false
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/sharkgate /srv/repos
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=false
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

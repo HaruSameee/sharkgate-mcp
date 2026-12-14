@@ -1,0 +1,100 @@
+# sharkgate on the home server (Ubuntu): the one public entry point.
+# Cloudflare Tunnel -> 127.0.0.1:8787 -> this process.
+# Everything in <...> is a placeholder. No secrets live in this file:
+# only an Argon2 hash and the NAME of an env var.
+
+[server]
+listen = "127.0.0.1:8787"                  # never 0.0.0.0: only cloudflared talks to it
+public_url = "https://<mcp.your-domain>"   # the tunnel hostname, no path
+state_dir = "/var/lib/sharkgate"           # issued tokens (hashed) live here
+audit_log = "/var/lib/sharkgate/audit.jsonl"
+kill_switch_file = "/var/lib/sharkgate/DISABLED"   # touch it to stop every tool at once
+
+[auth]
+mode = "oauth"
+# `sharkgate hash-passphrase` -> paste the $argon2id$... line here.
+passphrase_hash = "<$argon2id$v=19$...>"
+# Leave these as they are unless you know why:
+# redirect_uris = ["https://claude.ai/api/mcp/auth_callback"]
+# allow_dynamic_registration = false
+# cimd_allowed_hosts = ["claude.ai"]   # for "Use Claude's published identity"
+
+# Recommended: a fixed client you type into Claude's "Add custom connector"
+# advanced settings (OAuth Client ID / Client Secret).
+# Secret: `sharkgate gen-token`; store its hash: `sharkgate hash-passphrase`.
+[[auth.clients]]
+client_id = "claude-connector"
+client_secret_hash = "<$argon2id$v=19$... of the client secret>"
+name = "Claude"
+
+[auth.ip_allowlist]
+# cloudflared puts the real client IP here. Anthropic's published outbound
+# ranges (https://platform.claude.com/docs/en/api/ip-addresses, "Outbound").
+# They are shared by every Claude user, so this is a second fence,
+# not the lock. /authorize stays open because YOUR browser opens it.
+trusted_header = "CF-Connecting-IP"
+cidrs = ["160.79.104.0/21", "153.61.208.0/20"]
+
+# ---------------------------------------------------------------- actions
+# One fixed command per tool. No shell: argv is executed as-is. A {param}
+# fills one whole argv element and must fully match its regex (anchored).
+
+[actions.server_status]
+description = "Show systemd status of one of the home server's services."
+argv = ["systemctl", "status", "--no-pager", "--lines=20", "{unit}"]
+read_only = true
+[actions.server_status.params.unit]
+description = "Service name"
+pattern = "(sharkgate|cloudflared|<your-bot>)"
+
+[actions.disk_usage]
+description = "Disk usage of the home server's filesystems."
+argv = ["df", "-h", "-x", "tmpfs", "-x", "overlay"]
+read_only = true
+
+[actions.git_pull]
+description = "Fast-forward a checked-out repository on the home server."
+argv = ["git", "-C", "/srv/repos/{repo}", "pull", "--ff-only"]
+timeout_secs = 120
+[actions.git_pull.params.repo]
+description = "Repository folder under /srv/repos"
+pattern = "(<repo-a>|<repo-b>)"
+
+[actions.restart_service]
+description = "Restart one service. Needs a sudoers rule for exactly these units (see README)."
+argv = ["sudo", "-n", "/usr/bin/systemctl", "restart", "{unit}"]
+destructive = true
+[actions.restart_service.params.unit]
+description = "Service name"
+pattern = "(<your-bot>)"
+
+[actions.deploy]
+description = "Run the deploy script for a project (build + restart). Runs in the background; poll with job_status."
+argv = ["/srv/deploy/deploy.sh", "{project}"]
+background = true
+destructive = true
+timeout_secs = 1800
+[actions.deploy.params.project]
+description = "Project to deploy"
+pattern = "(<repo-a>)"
+
+# ------------------------------------------------------------------- logs
+[logs.sharkgate]
+kind = "journal"
+unit = "sharkgate"
+
+[logs.bot]
+kind = "journal"
+unit = "<your-bot>"
+
+# -------------------------------------------------------------- upstreams
+# The Windows PC runs `sharkgate serve -c pc-agent.toml` on its Tailscale
+# address. Its tools appear here as pc__unity__..., pc__blender__..., etc.
+[upstreams.pc]
+transport = "http"
+url = "http://<pc-tailscale-ip>:8788/mcp"
+bearer_token_env = "SHARKGATE_PC_TOKEN"      # same value as on the PC
+allow = ["*"]                # the PC agent already filters; keep "*" here
+trust_annotations = true     # it's our own agent, keep its read-only/destructive marks
+label = "PC"
+timeout_secs = 300

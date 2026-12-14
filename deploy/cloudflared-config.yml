@@ -1,0 +1,10 @@
+# /etc/cloudflared/config.yml  (for a locally-managed tunnel)
+# cloudflared tunnel create sharkgate   -> prints the tunnel id + creds file
+# cloudflared tunnel route dns sharkgate <mcp.your-domain>
+tunnel: <tunnel-id>
+credentials-file: /etc/cloudflared/<tunnel-id>.json
+
+ingress:
+  - hostname: <mcp.your-domain>
+    service: http://127.0.0.1:8787
+  - service: http_status:404

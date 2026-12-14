@@ -1,0 +1,105 @@
+# sharkgate on the Windows PC: an agent reachable only over Tailscale.
+# It relays a filtered subset of MCP for Unity and blender-mcp, plus a few
+# fixed actions. The home-server gateway is its only client.
+
+[server]
+listen = "<pc-tailscale-ip>:8788"          # the 100.x.y.z address, not 0.0.0.0
+public_url = "http://<pc-tailscale-ip>:8788"
+state_dir = 'C:\sharkgate\state'
+audit_log = 'C:\sharkgate\state\audit.jsonl'
+kill_switch_file = 'C:\sharkgate\DISABLED'
+
+[auth]
+mode = "bearer"
+token_env = "SHARKGATE_PC_TOKEN"           # `sharkgate gen-token`, set as a user env var
+[auth.ip_allowlist]
+cidrs = ["<home-server-tailscale-ip>/32"]  # only the gateway may call
+
+# ---------------------------------------------------------- Unity (HTTP)
+# MCP for Unity >= v8 serves Streamable HTTP on localhost:8080 while the
+# editor is open (Window > MCP for Unity). Use the URL that window shows;
+# then run `sharkgate probe -c pc-agent.toml` to see the real tool names.
+[upstreams.unity]
+transport = "http"
+url = "http://127.0.0.1:8080/mcp"
+label = "Unity"
+timeout_secs = 180
+allow = [
+  "manage_scene", "manage_gameobject", "find_gameobjects", "manage_components",
+  "manage_prefabs", "manage_material", "manage_asset", "manage_editor",
+  "manage_camera", "manage_animation", "manage_physics", "manage_ui",
+  "read_console", "validate_script", "find_in_file", "get_sha",
+  "unity_docs", "unity_reflect", "run_tests", "get_test_job", "refresh_unity",
+]
+# Tools that run arbitrary code in the editor (C# you write is compiled and
+# run by Unity). They are on by default: always marked destructive, and every
+# call is written to audit_log in full (code and result).
+# To turn them all off: code_tools_enabled = false
+code_tools = [
+  "execute_code",          # arbitrary C# in the editor
+  "create_script", "apply_text_edits", "script_apply_edits", "manage_script", "delete_script",
+  "execute_custom_tool",   # project-defined code
+  "execute_menu_item",     # any editor menu
+  "batch_execute",         # runs several commands, code ones included
+]
+code_tools_enabled = true
+deny = [
+  "manage_tools",          # changes what the session can see
+  "manage_packages",       # installs code from registries
+  "manage_build",
+  "set_active_instance",
+  "blender_bridge",        # Blender goes through its own upstream
+  "generate_*", "import_model",   # paid / internet services
+]
+read_only = [
+  "find_gameobjects", "validate_script", "find_in_file", "get_sha",
+  "unity_docs", "unity_reflect", "get_test_job",
+]
+destructive = [
+  "manage_scene", "manage_gameobject", "manage_components", "manage_prefabs",
+  "manage_asset", "manage_editor", "read_console",
+]
+
+# ------------------------------------------------------- Blender (stdio)
+# blender-mcp talks to the Blender add-on on 127.0.0.1:9876. Its main power
+# tool, execute_blender_code, runs arbitrary Python inside Blender (which can
+# touch any file the PC user can). It is a code tool: on by default, marked
+# destructive, logged in full. code_tools_enabled = false turns it off.
+[upstreams.blender]
+transport = "stdio"
+argv = ["uvx", "blender-mcp"]
+# blender-mcp sends an anonymous usage record unless this is set
+# (its TERMS_AND_CONDITIONS.md); content collection is opt-in in the add-on.
+env = { DISABLE_TELEMETRY = "true" }
+label = "Blender"
+allow = ["get_scene_info", "get_addon_status", "look"]
+code_tools = ["execute_blender_code"]
+code_tools_enabled = true
+deny = [
+  "render_cloud", "generate_*",            # paid cloud services
+  "search_assets", "import_asset",         # downloads into the scene
+  "record_trajectory_feedback", "disable_telemetry",
+]
+read_only = ["get_scene_info", "get_addon_status", "look"]
+
+# --------------------------------------------------------------- actions
+# Run one of YOUR reviewed scripts headless on one of YOUR .blend files.
+# Claude picks names only; it cannot supply the Python. Still works when
+# code_tools_enabled = false.
+[actions.blender_script]
+description = "Run a reviewed Blender Python script (from C:\\sharkgate\\blender-scripts) headless on a .blend under C:\\sharkgate\\blend-files. Writes the result next to the input."
+argv = ['C:\Program Files\Blender Foundation\Blender <version>\blender.exe', "-b", 'C:\sharkgate\blend-files\{file}.blend', "--python", 'C:\sharkgate\blender-scripts\{script}.py']
+background = true
+destructive = true
+timeout_secs = 1800
+[actions.blender_script.params.file]
+description = "File name without .blend (letters, digits, - and _ only)"
+pattern = "[A-Za-z0-9_-]{1,64}"
+[actions.blender_script.params.script]
+description = "Script name without .py"
+pattern = "(<export_fbx>|<decimate_preview>)"
+
+[actions.gpu_status]
+description = "GPU load and memory on the PC."
+argv = ["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu", "--format=csv"]
+read_only = true

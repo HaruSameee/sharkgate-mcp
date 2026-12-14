@@ -1,0 +1,3 @@
+# /etc/sudoers.d/sharkgate   (edit with: sudo visudo -f /etc/sudoers.d/sharkgate)
+# Exactly the commands the restart_service action may run. No wildcards.
+sharkgate ALL=(root) NOPASSWD: /usr/bin/systemctl restart <your-bot>
